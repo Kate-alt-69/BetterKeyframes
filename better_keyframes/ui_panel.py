@@ -1,8 +1,9 @@
-# BetterKeyframes v0.1-beta — Clean Native Blender 4.2+ Popover UI, Native Undo/Redo,
+# BetterKeyframes v0.1-beta — Clean Native Blender 3.0+ Popover UI, Native Undo/Redo,
 # 1-Click Action Menus & Playhead-Free Keyframe Value Inspector Dialog.
 
 import math
 import bpy
+from . import compat
 from . import curve_store
 from . import icon_gen
 from . import keyframe_ops as kops
@@ -64,7 +65,10 @@ def _get_ease_out_items(self, context):
 
 def _get_kf_type_items(self, context):
 	items = []
+	available_types = compat.available_keyframe_type_ids()
 	for idx, (kid, label, desc, icon_name) in enumerate(presets.NATIVE_KEYFRAME_TYPES):
+		if kid not in available_types:
+			continue
 		items.append((kid, label, desc, _safe_icon(icon_name, "KEYFRAME"), idx))
 	_ENUM_CACHE["kf_type"] = items
 	return items
