@@ -305,16 +305,22 @@ def apply_interpolation(context, interp_mode, easing_type=None):
 		sel = _selected_indices(fc)
 		if not sel:
 			continue
+		touched = False
 		for idx in sel:
 			kp = fc.keyframe_points[idx]
-			kp.interpolation = interp_mode
+			try:
+				kp.interpolation = interp_mode
+				touched = True
+			except (TypeError, ValueError):
+				continue
 			if easing_type is not None:
 				try:
 					kp.easing = easing_type
-				except Exception:
+				except (TypeError, ValueError):
 					pass
-		fc.update()
-		modified += 1
+		if touched:
+			fc.update()
+			modified += 1
 	_tag_redraw(context)
 	return modified
 
