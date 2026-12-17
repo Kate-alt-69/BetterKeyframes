@@ -409,6 +409,11 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 			self._commit_and_bake(context)
 			return {'FINISHED'}
 
+		if event.type == 'HOME' and event.value == 'PRESS':
+			self._frame_target_front()
+			self._area.tag_redraw()
+			return {'RUNNING_MODAL'}
+
 		if event.type == 'R' and event.value == 'PRESS':
 			self._facing_yaw = (self._facing_yaw + 90.0) % 360.0
 			self._frame_target_front()
@@ -441,6 +446,8 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 							self._swap_lr = not self._swap_lr
 						elif action_id == "RESET_HALF":
 							self._half_offset = 0.0
+						elif action_id == "FIT":
+							self._frame_target_front()
 						elif action_id == "CONFIRM":
 							self._commit_and_bake(context)
 							return {'FINISHED'}
@@ -468,7 +475,6 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 			'NUMPAD_1', 'NUMPAD_2', 'NUMPAD_3', 'NUMPAD_4',
 			'NUMPAD_5', 'NUMPAD_6', 'NUMPAD_7', 'NUMPAD_8',
 			'NUMPAD_9', 'NUMPAD_0', 'NUMPAD_PLUS', 'NUMPAD_MINUS',
-			'HOME',
 		}:
 			return {'PASS_THROUGH'}
 
@@ -566,6 +572,7 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 			("Flip 180° (F)", "FLIP180", 104, False),
 			("Swap L/R (S)", "SWAP_LR", 104, False),
 			("Center Half", "RESET_HALF", 94, False),
+			("Fit View (Home)", "FIT", 84, False),
 			("Apply & Retarget (Enter)", "CONFIRM", 174, True),
 			("Cancel (Esc)", "CANCEL", 98, False),
 		)
