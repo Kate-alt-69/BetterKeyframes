@@ -59,6 +59,15 @@ def iter_action_fcurves(animation_data):
 			yield fcurve
 
 
+def available_interpolation_modes():
+	"""Return native keyframe interpolation identifiers supported by this Blender build."""
+	try:
+		prop = bpy.types.Keyframe.bl_rna.properties["interpolation"]
+		return {item.identifier for item in prop.enum_items}
+	except Exception:
+		return {"BEZIER", "LINEAR", "CONSTANT"}
+
+
 def available_keyframe_type_ids():
 	"""Return keyframe marker identifiers supported by the running Blender build."""
 	try:
