@@ -53,13 +53,16 @@ def _draw_text(x, y, text, size=13, color=(0.94, 0.96, 0.99, 1.0)):
 
 
 def _collect_target_hierarchy(target_obj):
-	"""Return set of Target armature + all child/armature-deformed mesh objects to keep visible in Void Space."""
+	"""Return the Target, all descendants, and any meshes deformed by its armature."""
 	keep = {target_obj}
 	for obj in bpy.context.scene.objects:
-		if obj == target_obj:
-			continue
-		if obj.parent == target_obj:
-			keep.add(obj)
+		parent = obj.parent
+		while parent is not None:
+			if parent == target_obj:
+				keep.add(obj)
+				break
+			parent = parent.parent
+		if obj in keep:
 			continue
 		for mod in getattr(obj, "modifiers", ()):
 			if mod.type == 'ARMATURE' and mod.object == target_obj:
@@ -181,6 +184,7 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 	def _enter_void(self, context):
 		"""Isolate Target in a clean dark void space and frame straight-on from Front."""
 		keep = _collect_target_hierarchy(self._target)
+		self._kept_objects = keep
 		self._saved_hide = {}
 		for obj in context.view_layer.objects:
 			self._saved_hide[obj.name] = obj.hide_viewport
@@ -222,18 +226,129 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 
 		self._frame_target_front()
 
+	def _target_view_points(self):
+		"""Collect armature and mesh bounds so the whole character is framed, not just bone heads."""
+		points = []
+		world = self._target.matrix_world
+		for bone in self._target.data.bones:
+			points.append(world @ bone.head_local)
+			points.append(world @ bone.tail_local)
+
+		for obj in getattr(self, "_kept_objects", ()):
+			if obj.type != 'MESH':
+				continue
+			try:
+				points.extend(obj.matrix_world @ Vector(corner) for corner in obj.bound_box)
+			except (AttributeError, TypeError, ValueError):
+				continue
+		return points
+
+	def _fit_target_to_view(self, points):
+		"""Fit the projected character bounds inside the area left clear by the HUD."""
+		region = self._region
+		rv = self._rv3d
+		if region is None or not points:
+			return
+
+		rw = max(1.0, float(region.width))
+		rh = max(1.0, float(region.height))
+		compact_hud = rw < 820.0
+		left_px = 28.0
+		right_px = rw - 28.0
+		bottom_px = 112.0 if compact_hud else 92.0
+		top_px = rh - 76.0
+		available_w = max(80.0, right_px - left_px)
+		available_h = max(80.0, top_px - bottom_px)
+		target_x = (left_px + right_px) * 0.5
+		target_y = (bottom_px + top_px) * 0.5
+
+		# Increase the orthographic distance only as much as needed to clear the
+		# available viewport rectangle. The extra 6% leaves room around the rig.
+		for _ in range(5):
+			projected = [
+				location_3d_to_region_2d(region, rv, point)
+				for point in points
+			]
+			projected = [point for point in projected if point is not None]
+			if not projected:
+				return
+			min_x = min(point.x for point in projected)
+			max_x = max(point.x for point in projected)
+			min_y = min(point.y for point in projected)
+			max_y = max(point.y for point in projected)
+			width_px = max(1.0, max_x - min_x)
+			height_px = max(1.0, max_y - min_y)
+			fit_scale = max(
+				width_px / (available_w * 0.88),
+				height_px / (available_h * 0.88),
+			)
+			if fit_scale <= 1.001:
+				break
+			rv.view_distance = max(0.25, rv.view_distance * fit_scale * 1.02)
+
+		# Center the projected bounds in the free area rather than the full region;
+		# this keeps the head clear of the instruction strip and feet clear of buttons.
+		projected = [
+			location_3d_to_region_2d(region, rv, point)
+			for point in points
+		]
+		projected = [point for point in projected if point is not None]
+		if not projected:
+			return
+		center_px_x = (min(point.x for point in projected) + max(point.x for point in projected)) * 0.5
+		center_px_y = (min(point.y for point in projected) + max(point.y for point in projected)) * 0.5
+		view_center = rv.view_location.copy()
+		right_axis = rv.view_rotation @ Vector((1.0, 0.0, 0.0))
+		up_axis = rv.view_rotation @ Vector((0.0, 1.0, 0.0))
+		origin_2d = location_3d_to_region_2d(region, rv, view_center)
+		right_2d = location_3d_to_region_2d(region, rv, view_center + right_axis)
+		up_2d = location_3d_to_region_2d(region, rv, view_center + up_axis)
+		if origin_2d is None or right_2d is None or up_2d is None:
+			return
+		px_per_right = math.hypot(right_2d.x - origin_2d.x, right_2d.y - origin_2d.y)
+		px_per_up = math.hypot(up_2d.x - origin_2d.x, up_2d.y - origin_2d.y)
+		if px_per_right > 1e-5 and px_per_up > 1e-5:
+			rv.view_location += right_axis * ((center_px_x - target_x) / px_per_right)
+			rv.view_location += up_axis * ((center_px_y - target_y) / px_per_up)
+
 	def _frame_target_front(self):
-		"""Point the Void Space camera straight at the character's current Front direction."""
-		center, _, _, _ = detect.compute_alignment_basis(self._target, self._facing_yaw, 0.0)
-		pts = [self._target.matrix_world @ b.head_local for b in self._target.data.bones]
-		height = max(0.5, max(p.z for p in pts) - min(p.z for p in pts)) if pts else 1.8
+		"""Frame the full Target character in a front orthographic view, leaving HUD clearance."""
+		points = self._target_view_points()
+		if not points:
+			points = [self._target.matrix_world.translation.copy()]
+
+		min_v = Vector((
+			min(point.x for point in points),
+			min(point.y for point in points),
+			min(point.z for point in points),
+		))
+		max_v = Vector((
+			max(point.x for point in points),
+			max(point.y for point in points),
+			max(point.z for point in points),
+		))
+		center = (min_v + max_v) * 0.5
 
 		rv = self._rv3d
 		rv.view_perspective = 'ORTHO'
-		rv.view_location = center
-		rv.view_distance = height * 1.45
 		# Front view looking along +Y (toward a -Y facing character), rotated by facing_yaw.
 		rv.view_rotation = Euler((math.radians(90.0), 0.0, math.radians(self._facing_yaw)), 'XYZ').to_quaternion()
+		rv.view_location = center
+
+		right_axis = rv.view_rotation @ Vector((1.0, 0.0, 0.0))
+		up_axis = rv.view_rotation @ Vector((0.0, 1.0, 0.0))
+		right_values = [point.dot(right_axis) for point in points]
+		up_values = [point.dot(up_axis) for point in points]
+		view_width = max(right_values) - min(right_values)
+		view_height = max(up_values) - min(up_values)
+		if self._region is not None:
+			rw = max(1.0, float(self._region.width - 56))
+			rh = max(1.0, float(self._region.height - (188 if rw < 820 else 168)))
+			aspect = rw / rh
+		else:
+			aspect = 1.0
+		rv.view_distance = max(0.5, max(view_height, view_width / max(0.1, aspect)) * 1.75)
+		self._fit_target_to_view(points)
 
 	def _exit_void(self, context):
 		"""Restore every single scene object and viewport setting cleanly."""
@@ -345,14 +460,28 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 				self._dragging_half = False
 				return {'RUNNING_MODAL'}
 
+		# Let Blender handle its normal viewport navigation while this modal tool is active.
+		# MMB/Shift+MMB pans or orbits, the wheel zooms, and trackpads/NDOF stay native.
+		if event.type in {
+			'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE',
+			'TRACKPADPAN', 'TRACKPADZOOM', 'NDOF_MOTION',
+			'NUMPAD_1', 'NUMPAD_2', 'NUMPAD_3', 'NUMPAD_4',
+			'NUMPAD_5', 'NUMPAD_6', 'NUMPAD_7', 'NUMPAD_8',
+			'NUMPAD_9', 'NUMPAD_0', 'NUMPAD_PLUS', 'NUMPAD_MINUS',
+			'HOME',
+		}:
+			return {'PASS_THROUGH'}
+
 		if event.type == 'MOUSEMOVE':
 			if self._dragging_half and self._region:
 				dx_px = self._mouse_x - self._drag_start_x
 				# Scale pixel drag smoothly to world units proportional to view distance.
 				scale = self._rv3d.view_distance / max(200.0, float(self._region.width))
 				self._half_offset = max(-1.5, min(1.5, self._drag_start_offset + dx_px * scale))
+				self._area.tag_redraw()
+				return {'RUNNING_MODAL'}
 			self._area.tag_redraw()
-			return {'RUNNING_MODAL'}
+			return {'PASS_THROUGH'}
 
 		return {'RUNNING_MODAL'}
 
@@ -417,19 +546,21 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 			col = _COL_LEFT if side == "L" else (_COL_RIGHT if side == "R" else _COL_CENTER)
 			_draw_circle(shader, p2d.x, p2d.y, 4.2, col)
 
-		# Top instruction banner.
-		top_w = 500
-		top_x = (rw - top_w) * 0.5
+		# Compact the instruction strip on narrow viewports.
+		top_w = max(80.0, min(500.0, rw - 24.0))
+		top_x = max(0.0, (rw - top_w) * 0.5)
 		top_y = rh - 44
+		if rw >= 540:
+			top_label = f"VOID ALIGNMENT  |  Drag anywhere to set HALF line   (Facing: {int(self._facing_yaw)}°)"
+			top_size = 13
+		else:
+			top_label = f"VOID ALIGNMENT  |  Drag HALF  |  Facing: {int(self._facing_yaw)}°"
+			top_size = 10
 		_draw_rect(shader, top_x, top_y, top_w, 30, _COL_HUD_BG)
-		_draw_text(
-			top_x + 14,
-			top_y + 9,
-			f"VOID ALIGNMENT  |  Drag anywhere to set HALF line   (Facing: {int(self._facing_yaw)}°)",
-			size=13,
-		)
+		_draw_text(top_x + 10, top_y + (30 - top_size) * 0.5, top_label, size=top_size)
 
-		# Bottom interactive HUD bar with clickable buttons.
+		# Bottom controls stay on one row when there is room and wrap to two rows
+		# on narrow viewports so the actions remain clickable instead of clipping.
 		btn_specs = (
 			("Rotate 90° (R)", "ROT90", 112, False),
 			("Flip 180° (F)", "FLIP180", 104, False),
@@ -438,22 +569,46 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 			("Apply & Retarget (Enter)", "CONFIRM", 174, True),
 			("Cancel (Esc)", "CANCEL", 98, False),
 		)
-		gap = 8
-		total_w = sum(b[2] for b in btn_specs) + gap * (len(btn_specs) - 1) + 24
-		bar_x = (rw - total_w) * 0.5
-		bar_y = 22
-		_draw_rect(shader, bar_x, bar_y, total_w, 44, _COL_HUD_BG)
+		compact_hud = rw < 820
+		rows = (btn_specs[:3], btn_specs[3:]) if compact_hud else (btn_specs,)
+		gap = 7 if compact_hud else 8
+		padding = 8
+		row_gap = 5 if compact_hud else 0
+		btn_h_base = 25 if compact_hud else 28
+		row_widths = [
+			sum(button[2] for button in row) + gap * (len(row) - 1)
+			for row in rows
+		]
+		bar_width_base = max(row_widths) + padding * 2
+		scale = min(1.0, max(0.35, (rw - 24.0) / max(1.0, bar_width_base)))
+		bar_width = bar_width_base * scale
+		btn_h = btn_h_base * scale
+		bar_height = (padding * 2 + len(rows) * btn_h_base + row_gap * (len(rows) - 1)) * scale
+		bar_x = (rw - bar_width) * 0.5
+		bar_y = 18
+		_draw_rect(shader, bar_x, bar_y, bar_width, bar_height, _COL_HUD_BG)
 
 		self._buttons = []
-		cur_x = bar_x + 12
-		btn_y = bar_y + 8
-		btn_h = 28
-		for label, act_id, bw, is_ok in btn_specs:
-			hovered = (cur_x <= self._mouse_x <= cur_x + bw and btn_y <= self._mouse_y <= btn_y + btn_h)
-			col = _COL_BTN_OK if is_ok else (_COL_BTN_HOVER if hovered else _COL_BTN)
-			_draw_rect(shader, cur_x, btn_y, bw, btn_h, col)
-			_draw_text(cur_x + 10, btn_y + 8, label, size=12)
-			self._buttons.append((cur_x, btn_y, bw, btn_h, act_id))
-			cur_x += bw + gap
+		font_size = max(8, int(round(12 * scale)))
+		for row_index, row in enumerate(rows):
+			row_width = row_widths[row_index] * scale
+			cur_x = bar_x + (bar_width - row_width) * 0.5
+			btn_y = bar_y + (padding + row_index * (btn_h_base + row_gap)) * scale
+			for label, act_id, base_width, is_ok in row:
+				btn_w = base_width * scale
+				hovered = (
+					cur_x <= self._mouse_x <= cur_x + btn_w
+					and btn_y <= self._mouse_y <= btn_y + btn_h
+				)
+				col = _COL_BTN_OK if is_ok else (_COL_BTN_HOVER if hovered else _COL_BTN)
+				_draw_rect(shader, cur_x, btn_y, btn_w, btn_h, col)
+				_draw_text(
+					cur_x + 8 * scale,
+					btn_y + max(1.0, (btn_h - font_size) * 0.5),
+					label,
+					size=font_size,
+				)
+				self._buttons.append((cur_x, btn_y, btn_w, btn_h, act_id))
+				cur_x += btn_w + gap * scale
 
 		gpu.state.blend_set('NONE')
