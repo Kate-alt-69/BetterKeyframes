@@ -1,11 +1,24 @@
 # BetterKeyframes v0.2-beta — Entry point, Preferences, Icons, Keymaps & Retargeter Registration.
 
+# Legacy Add-on metadata for Blender 3.0–4.1. Blender 4.2+ also reads
+# blender_manifest.toml when installing this package as an Extension.
+bl_info = {
+	"name": "BetterKeyframes",
+	"author": "Kastrick8",
+	"version": (0, 2, 0),
+	"blender": (3, 0, 0),
+	"location": "Dope Sheet / Graph Editor and 3D Viewport",
+	"description": "Keyframe editing tools and a smart animation retargeter",
+	"category": "Animation",
+}
+
 import importlib
 import sys
 import bpy
 
 # Hot-reload all submodules in dependency order when reinstalling inside an active Blender session.
 _SUBMODULES = (
+	"compat",
 	"presets",
 	"icon_gen",
 	"curve_store",
