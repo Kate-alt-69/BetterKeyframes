@@ -35,9 +35,15 @@ def _safe_icon(icon_name, fallback="NONE"):
 def _get_ease_preset_items(self, context):
 	items = []
 	idx = 0
+	native_modes = compat.available_interpolation_modes()
 	for pid, spec in presets.get_all_presets().items():
 		icon_id = icon_gen.get_icon_id(f"preset_{pid.lower()}")
-		items.append((pid, spec["label"], spec["desc"], icon_id, idx))
+		label = spec["label"]
+		description = spec["desc"]
+		if spec.get("mode", "BEZIER") not in native_modes:
+			label += " (Bezier)"
+			description += " Uses the matching Bezier approximation on this Blender version."
+		items.append((pid, label, description, icon_id, idx))
 		idx += 1
 	custom_icon = icon_gen.get_icon_id("preset_custom")
 	items.append(("CUSTOM", "Custom / Mixed", "Mix In & Out below or sculpt the Curve Graph", custom_icon, idx))
@@ -109,7 +115,7 @@ def _resolve_active_curve(props):
 def _apply_active_ease(context, props, undo_label="Ease"):
 	mode, p1, p2 = _resolve_active_curve(props)
 	curve_store.sync_curve_widget_from_bezier(mode, p1, p2)
-	if mode == "BEZIER":
+	if mode == "BEZIER" or mode not in compat.available_interpolation_modes():
 		kops.apply_cubic_bezier(context, p1, p2)
 	else:
 		kops.apply_interpolation(context, mode)
