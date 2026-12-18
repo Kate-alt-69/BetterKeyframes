@@ -9,6 +9,9 @@ jobs:
   smoke-test:
     name: Blender ${{ matrix.blender }}
     runs-on: ubuntu-latest
+    env:
+      # This repository uses SHA-256 Git objects; initialize the runner workspace accordingly.
+      GIT_DEFAULT_HASH: sha256
     strategy:
       fail-fast: false
       matrix:
@@ -22,7 +25,7 @@ jobs:
           - "5.3.0"
     steps:
       - name: Check out the PR branch (not GitHub's synthetic merge SHA)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           # The synthetic pull/merge SHA was not fetchable in the failing runs.
           # Checking out the source branch also runs the same source commit on push.
