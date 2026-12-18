@@ -21,7 +21,13 @@ jobs:
           - "5.0.1"
           - "5.3.0"
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the PR branch (not GitHub's synthetic merge SHA)
+        uses: actions/checkout@v5
+        with:
+          # The synthetic pull/merge SHA was not fetchable in the failing runs.
+          # Checking out the source branch also runs the same source commit on push.
+          ref: ${{ github.head_ref || github.ref }}
+          fetch-depth: 0
 
       - name: Install Blender runtime libraries
         run: |
