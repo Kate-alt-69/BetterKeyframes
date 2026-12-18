@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and package BetterKeyframes into a Blender 4.2+ Extension zip."""
+"""Validate and package BetterKeyframes for Blender 3.0+ legacy and Extension installs."""
 
 import ast
 import os

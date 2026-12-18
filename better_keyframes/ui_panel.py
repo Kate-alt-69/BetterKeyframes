@@ -1,8 +1,9 @@
-# BetterKeyframes v0.1-beta — Clean Native Blender 4.2+ Popover UI, Native Undo/Redo,
+# BetterKeyframes v0.1-beta — Clean Native Blender 3.0+ Popover UI, Native Undo/Redo,
 # 1-Click Action Menus & Playhead-Free Keyframe Value Inspector Dialog.
 
 import math
 import bpy
+from . import compat
 from . import curve_store
 from . import icon_gen
 from . import keyframe_ops as kops
@@ -34,9 +35,15 @@ def _safe_icon(icon_name, fallback="NONE"):
 def _get_ease_preset_items(self, context):
 	items = []
 	idx = 0
+	native_modes = compat.available_interpolation_modes()
 	for pid, spec in presets.get_all_presets().items():
 		icon_id = icon_gen.get_icon_id(f"preset_{pid.lower()}")
-		items.append((pid, spec["label"], spec["desc"], icon_id, idx))
+		label = spec["label"]
+		description = spec["desc"]
+		if spec.get("mode", "BEZIER") not in native_modes:
+			label += " (Bezier)"
+			description += " Uses the matching Bezier approximation on this Blender version."
+		items.append((pid, label, description, icon_id, idx))
 		idx += 1
 	custom_icon = icon_gen.get_icon_id("preset_custom")
 	items.append(("CUSTOM", "Custom / Mixed", "Mix In & Out below or sculpt the Curve Graph", custom_icon, idx))
@@ -64,7 +71,10 @@ def _get_ease_out_items(self, context):
 
 def _get_kf_type_items(self, context):
 	items = []
+	available_types = compat.available_keyframe_type_ids()
 	for idx, (kid, label, desc, icon_name) in enumerate(presets.NATIVE_KEYFRAME_TYPES):
+		if kid not in available_types:
+			continue
 		items.append((kid, label, desc, _safe_icon(icon_name, "KEYFRAME"), idx))
 	_ENUM_CACHE["kf_type"] = items
 	return items
@@ -105,7 +115,7 @@ def _resolve_active_curve(props):
 def _apply_active_ease(context, props, undo_label="Ease"):
 	mode, p1, p2 = _resolve_active_curve(props)
 	curve_store.sync_curve_widget_from_bezier(mode, p1, p2)
-	if mode == "BEZIER":
+	if mode == "BEZIER" or mode not in compat.available_interpolation_modes():
 		kops.apply_cubic_bezier(context, p1, p2)
 	else:
 		kops.apply_interpolation(context, mode)

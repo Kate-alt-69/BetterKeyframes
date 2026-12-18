@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "better_keyframes"
 version = "0.2.0"
 name = "BetterKeyframes"
-tagline = "Native Blender 4.2+ keyframe popover, visual curve icons, value editor & Smart Retargeter"
+tagline = "Keyframe editing, visual curve tools, value editor & Smart Retargeter"
 maintainer = "Kastrick8"
 type = "add-on"
 

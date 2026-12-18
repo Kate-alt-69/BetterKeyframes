@@ -331,8 +331,15 @@ def get_user_presets_dir():
 	"""Return a persistent directory for custom user presets and generated icons."""
 	try:
 		import bpy
-		if hasattr(bpy.utils, "extension_path_user"):
-			return bpy.utils.extension_path_user(__package__, path="user_presets", create=True)
+		extension_path_user = getattr(bpy.utils, "extension_path_user", None)
+		if callable(extension_path_user):
+			return extension_path_user(__package__, path="user_presets", create=True)
+		user_resource = getattr(bpy.utils, "user_resource", None)
+		if callable(user_resource):
+			path = user_resource("CONFIG", path="better_keyframes", create=True)
+			if path:
+				os.makedirs(path, exist_ok=True)
+				return path
 	except Exception:
 		pass
 	fallback = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user_presets")

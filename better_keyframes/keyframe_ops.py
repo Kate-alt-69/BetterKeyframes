@@ -1,10 +1,11 @@
-# BetterKeyframes v0.1-beta — Full Blender 4.2+ Keyframe Engine, Motion Tools,
+# BetterKeyframes v0.1-beta — Blender 3.0+ Keyframe Engine, Motion Tools,
 # Grouped Changed-Property Inspector & Direct Keyframe Value Writer.
 
 import math
 import random
 import re
 import bpy
+from . import compat
 
 _COPIED_CURVE = {
 	"mode": "BEZIER",
@@ -30,7 +31,7 @@ def iter_target_fcurves(context):
 		anim = getattr(id_block, "animation_data", None)
 		if anim is None or anim.action is None:
 			return
-		for fcurve in anim.action.fcurves:
+		for fcurve in compat.iter_action_fcurves(anim):
 			ptr = fcurve.as_pointer()
 			if ptr not in seen:
 				seen.add(ptr)
@@ -304,16 +305,22 @@ def apply_interpolation(context, interp_mode, easing_type=None):
 		sel = _selected_indices(fc)
 		if not sel:
 			continue
+		touched = False
 		for idx in sel:
 			kp = fc.keyframe_points[idx]
-			kp.interpolation = interp_mode
+			try:
+				kp.interpolation = interp_mode
+				touched = True
+			except (TypeError, ValueError):
+				continue
 			if easing_type is not None:
 				try:
 					kp.easing = easing_type
-				except Exception:
+				except (TypeError, ValueError):
 					pass
-		fc.update()
-		modified += 1
+		if touched:
+			fc.update()
+			modified += 1
 	_tag_redraw(context)
 	return modified
 

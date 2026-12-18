@@ -46,10 +46,51 @@ def _draw_circle(shader, cx, cy, r, color, segs=14):
 
 
 def _draw_text(x, y, text, size=13, color=(0.94, 0.96, 0.99, 1.0)):
-	blf.size(0, size)
+	try:
+		blf.size(0, size)
+	except TypeError:
+		# Blender 3.0–3.3 requires the DPI argument; newer versions removed it.
+		blf.size(0, size, 72)
 	blf.color(0, *color)
 	blf.position(0, x, y, 0)
 	blf.draw(0, text)
+
+
+def _gpu_blend_set(mode):
+	"""Use the GPU state API when present, with the Blender 3.0 BGL fallback."""
+	state = getattr(gpu, "state", None)
+	setter = getattr(state, "blend_set", None)
+	if setter is not None:
+		try:
+			setter(mode)
+			return
+		except Exception:
+			pass
+	try:
+		import bgl
+		if mode == 'ALPHA':
+			bgl.glEnable(bgl.GL_BLEND)
+		else:
+			bgl.glDisable(bgl.GL_BLEND)
+	except Exception:
+		pass
+
+
+def _gpu_line_width_set(width):
+	"""Set line width across Blender builds with and without gpu.state support."""
+	state = getattr(gpu, "state", None)
+	setter = getattr(state, "line_width_set", None)
+	if setter is not None:
+		try:
+			setter(width)
+			return
+		except Exception:
+			pass
+	try:
+		import bgl
+		bgl.glLineWidth(float(width))
+	except Exception:
+		pass
 
 
 def _collect_target_hierarchy(target_obj):
@@ -497,8 +538,12 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 		if region is None or rv3d is None:
 			return
 
-		shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-		gpu.state.blend_set('ALPHA')
+		try:
+			shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+		except Exception:
+			# Blender 3.0–3.3 used the 2D-prefixed built-in shader names.
+			shader = gpu.shader.from_builtin('2D_UNIFORM_COLOR')
+		_gpu_blend_set('ALPHA')
 
 		rw = region.width
 		rh = region.height
@@ -521,12 +566,12 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 		p_top = location_3d_to_region_2d(region, rv3d, p_top_3d)
 
 		if p_bot and p_top:
-			gpu.state.line_width_set(2.5)
+			_gpu_line_width_set(2.5)
 			batch_line = batch_for_shader(shader, 'LINES', {"pos": ((p_bot.x, p_bot.y), (p_top.x, p_top.y))})
 			shader.bind()
 			shader.uniform_float("color", _COL_LINE)
 			batch_line.draw(shader)
-			gpu.state.line_width_set(1.0)
+			_gpu_line_width_set(1.0)
 
 			# Top "HALF" badge + Left / Right side banners.
 			mid_x = 0.5 * (p_bot.x + p_top.x)
@@ -618,4 +663,4 @@ class BETTERKF_OT_align_void(bpy.types.Operator):
 				self._buttons.append((cur_x, btn_y, btn_w, btn_h, act_id))
 				cur_x += btn_w + gap * scale
 
-		gpu.state.blend_set('NONE')
+		_gpu_blend_set('NONE')
